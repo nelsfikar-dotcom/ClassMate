@@ -170,7 +170,11 @@ export const ErrorCodes = {
 
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 
-export type ApiResult<T> = { success: boolean; data: T; error?: string };
+export type ApiResult<T> = {
+  success: boolean;
+  data: T;
+  error?: string | { code?: string; message?: string; details?: unknown };
+};
 
 export async function fetchApi<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(url, {
@@ -181,7 +185,11 @@ export async function fetchApi<T>(url: string, method = 'GET', body?: unknown): 
   });
   const result = (await response.json()) as ApiResult<T>;
   if (!response.ok || result.success === false) {
-    throw new Error(result.error || 'Permintaan gagal.');
+    const message =
+      typeof result.error === 'string'
+        ? result.error
+        : result.error?.message || 'Permintaan gagal.';
+    throw new Error(message);
   }
   return result.data;
 }

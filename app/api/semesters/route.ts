@@ -183,7 +183,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<ApiRespon
     const semester = await prisma.semesterAkademik.create({
       data: {
         name: validatedData.name,
-        type: validatedData.name.includes('GANJIL') ? 'GANJIL' : 'GENAP', // Infer from name
+        type: validatedData.name.toUpperCase().includes('GANJIL') ? 'GANJIL' : 'GENAP', // Infer from name (case-insensitive)
         academicYear: validatedData.year,
         startDate: new Date(validatedData.startDate),
         endDate: new Date(validatedData.endDate),

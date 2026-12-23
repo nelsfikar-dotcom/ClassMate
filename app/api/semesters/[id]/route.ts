@@ -181,7 +181,10 @@ export async function PUT(
     const semester = await prisma.semesterAkademik.update({
       where: { id },
       data: {
-        ...(validatedData.name && { name: validatedData.name }),
+        ...(validatedData.name && {
+          name: validatedData.name,
+          type: validatedData.name.toUpperCase().includes('GANJIL') ? 'GANJIL' : 'GENAP',
+        }),
         ...(validatedData.year && { academicYear: validatedData.year }),
         ...(validatedData.startDate && { startDate: new Date(validatedData.startDate) }),
         ...(validatedData.endDate && { endDate: new Date(validatedData.endDate) }),
