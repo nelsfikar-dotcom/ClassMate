@@ -1,36 +1,72 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ClassMate — Dashboard Asisten Dosen
 
-## Getting Started
+**ClassMate** adalah aplikasi web untuk membantu Asisten Dosen (Asdos) dalam mengelola kelas, mata kuliah, data mahasiswa, jadwal pertemuan, penilaian, hingga rekapitulasi nilai akhir secara terstruktur.
 
-First, run the development server:
+## Fitur Utama
+
+- **Autentikasi (`/login`)**: Login aman menggunakan Supabase Auth untuk asisten dosen dan administrator.
+- **Dashboard (`/dashboard`)**: Ringkasan semester aktif, statistik kelas, dan aktivitas penilaian.
+- **Data Kelas (`/data-kelas`)**: Pengelolaan kelas, jadwal kuliah, serta daftar pertemuan (`Pertemuan`).
+- **Mata Kuliah (`/mata-kuliah`)**: Pengelolaan daftar mata kuliah beserta skema dan bobot penilaian.
+- **Mahasiswa (`/mahasiswa` & `/mahasiswa/[id]`)**: Pengelolaan data mahasiswa (termasuk import CSV) serta halaman detail profil dan riwayat nilai mahasiswa.
+- **Input Nilai (`/input-nilai`)**: Pengisian nilai mahasiswa per komponen penilaian/pertemuan (dengan peringatan perubahan belum disimpan dan pencatatan `GradeAuditLog`).
+- **Rekap Nilai (`/rekap-nilai`)**: Tinjauan nilai per pertemuan/komponen lengkap dengan filter, ekspor CSV, dan modal riwayat perubahan nilai (`GradeAuditLog`).
+- **Pengaturan (`/pengaturan`)**: Pengelolaan profil pengguna dan batas rentang nilai minimum/maksimum. *(Skema bobot komponen dan UI aktivasi semester masih dalam rencana; API `/api/semesters` sudah tersedia.)*
+
+## Teknologi yang Digunakan
+
+- **Framework**: Next.js 16 (App Router), React 19, TypeScript
+- **Styling & UI**: Tailwind CSS v4, Material UI (`@mui/material`), Sonner
+- **Data Fetching & Form**: TanStack React Query, React Hook Form, Zod
+- **Database & ORM**: PostgreSQL dengan Prisma ORM
+- **Autentikasi**: Supabase Auth (`@supabase/ssr`, `@supabase/supabase-js`)
+- **Utilitas**: `read-excel-file`, `date-fns`
+
+## Struktur Direktori Utama
+
+- `app/(dashboard)/` — Halaman utama aplikasi (dashboard, kelas, mata kuliah, mahasiswa, input nilai, rekap nilai, pengaturan)
+- `app/api/` — Route handlers API (`classes`, `dashboard`, `mahasiswa`, `mata-kuliah`, `nilai`, `pertemuan`, `profile`, `rekap`, `semesters`)
+- `app/login/` — Halaman autentikasi
+- `prisma/` — Skema database (`schema.prisma`) dan migrasi Prisma
+- `src/` — Komponen UI, helper, dan konfigurasi client (termasuk Supabase client)
+
+## Menjalankan Secara Lokal
+
+1. **Install dependencies**:
+
+```bash
+npm install
+```
+
+2. **Konfigurasi environment variables** di file `.env`:
+
+```env
+DATABASE_URL="..."
+DIRECT_URL="..."
+NEXT_PUBLIC_SUPABASE_URL="..."
+NEXT_PUBLIC_SUPABASE_ANON_KEY="..."
+SUPABASE_SERVICE_ROLE_KEY="..."
+```
+
+3. **Sinkronisasi Prisma & database**:
+
+```bash
+npx prisma generate
+npx prisma migrate deploy
+```
+
+4. **Jalankan development server**:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+5. **Perintah tambahan**:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm test          # Menjalankan unit test dengan Vitest
+npm run db:seed   # Menjalankan seed database (prisma/seed.ts)
+npm run lint      # Mengecek lint dengan ESLint
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Buka [http://localhost:3000](http://localhost:3000) di browser untuk mengakses aplikasi.
