@@ -1,0 +1,499 @@
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum SemesterType {
+  GANJIL
+  GENAP
+}
+
+enum KelasStatus {
+  AKADEMIK
+  ARSIP
+  PERSIAPAN
+}
+
+enum MahasiswaStatus {
+  AKTIF
+  CUTI
+  LULUS
+  DROP_OUT
+}
+
+enum EnrollmentStatus {
+  TERDAFTAR
+  DROP
+  SELESAI
+}
+
+enum NilaiKategori {
+  TUGAS
+  UTS
+  UAS
+  QUIZ
+  KEHADIRAN
+  PROYEK
+}
+
+enum UserRole {
+  ASISTEN_DOSEN
+  DOSEN
+  ADMIN
+}
+
+enum OwnershipRole {
+  PEMILIK
+  ASISTEN
+}
+
+enum SkemaPenilaianStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum SkemaPenilaianVersiStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum Hari {
+  SENIN
+  SELASA
+  RABU
+  KAMIS
+  JUMAT
+  SABTU
+}
+
+enum MigrationAuditStatus {
+  FAILED
+  RETRIED
+  SUCCEEDED
+}
+
+enum PertemuanStatus {
+  TERJADWAL
+  SELESAI
+  DIBATALKAN
+}
+
+// ============================================
+// MODELS
+// ============================================
+
+model SemesterAkademik {
+  id            String   @id @default(cuid())
+  name          String
+  type          SemesterType
+  academicYear  String
+  startDate     DateTime
+  endDate       DateTime
+  isActive      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  kelas         Kelas[]
+  gradePolicies GradePolicy[] @relation("GradePolicySemester")
+
+  @@unique([type, academicYear])
+  @@index([isActive])
+  @@index([academicYear])
+}
+
+model MataKuliah {
+  id                String   @id @default(cuid())
+  code              String   @unique
+  name              String
+  sks               Int
+  description       String?
+  prerequisites     String[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  kelas             Kelas[]           @relation("MataKuliahKelas")
+  skemaPenilaian    SkemaPenilaian[]  @relation("MataKuliahSkemaPenilaian")
+  gradePolicies     GradePolicy[]     @relation("GradePolicyMataKuliah")
+
+  @@index([code])
+}
+
+model SkemaPenilaian {
+  id            String   @id @default(cuid())
+  kode          String   @unique
+  nama          String
+  deskripsi     String?
+  mataKuliahId  String
+  status        SkemaPenilaianStatus @default(DRAFT)
+  createdById   String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  mataKuliah    MataKuliah @relation("MataKuliahSkemaPenilaian", fields: [mataKuliahId], references: [id], onDelete: Restrict)
+  createdBy     User       @relation("SkemaPenilaianCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  versi         SkemaPenilaianVersi[] @relation("SkemaPenilaianVersi")
+
+  @@index([mataKuliahId])
+  @@index([createdById])
+  @@index([status])
+}
+
+model SkemaPenilaianVersi {
+  id                String   @id @default(cuid())
+  skemaPenilaianId  String
+  version           Int
+  status            SkemaPenilaianVersiStatus @default(DRAFT)
+  totalBobot        Int      @default(0)
+  publishedAt       DateTime?
+  publishedById     String?
+  archivedAt        DateTime?
+  archivedById      String?
+  createdById       String   // FK to User — REQUIRED for audit (v2.6 fix)
+  migrationWindow   Boolean  @default(false) // TRUE during migration transaction to allow controlled dual-PUBLISHED state
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  skemaPenilaian    SkemaPenilaian @relation("SkemaPenilaianVersi", fields: [skemaPenilaianId], references: [id], onDelete: Cascade)
+  publishedBy       User?          @relation("SkemaPenilaianVersiPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+  archivedBy        User?          @relation("SkemaPenilaianVersiArchivedBy", fields: [archivedById], references: [id], onDelete: Restrict)
+  createdBy         User           @relation("SkemaPenilaianVersiCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  komponenNilai     KomponenNilai[] @relation("SkemaPenilaianVersiKomponen")
+  kelas             Kelas[]        @relation("KelasActiveSkemaVersi")
+  enrollments       Enrollment[]   @relation("EnrollmentSkemaVersi")
+  // Inverse relations for MigrationHistory (v2.6 fix)
+  fromMigrations    MigrationHistory[] @relation("MigrationFrom")
+  toMigrations      MigrationHistory[] @relation("MigrationTo")
+  // Inverse relations for MigrationAudit (v2.6 fix)
+  fromMigrationAudits MigrationAudit[]   @relation("MigrationAuditFrom")
+  toMigrationAudits   MigrationAudit[]   @relation("MigrationAuditTo")
+
+  @@unique([skemaPenilaianId, version])
+  @@index([skemaPenilaianId])
+  @@index([status])
+  @@index([createdById])
+  @@index([migrationWindow])
+  // @@check([totalBobot], "totalBobot <= 100") — Requires preview feature "checkConstraints" not available in 6.4.1; create via raw SQL migration
+
+  // NOTE: Partial unique index for "single PUBLISHED version" is created via SQL migration (see §4.1).
+  // It allows dual-PUBLISHED ONLY when migrationWindow=TRUE (during explicit migration transaction).
+  // Normal operation: migrationWindow=FALSE, index enforces at most one PUBLISHED per parent.
+}
+
+model Kelas {
+  id                      String      @id @default(cuid())
+  code                    String      @unique
+  name                    String
+  mataKuliahId            String
+  semesterId              String
+  dosenPengampuId         String?
+  capacity                Int
+  // enrolledCount REMOVED - computed from Enrollment
+  status                  KelasStatus @default(PERSIAPAN)
+  createdAt               DateTime    @default(now())
+  updatedAt               DateTime    @updatedAt
+
+  // Single active SkemaPenilaianVersi per Kelas (P0 fix)
+  activeSkemaPenilaianVersiId String?
+
+  mataKuliah              MataKuliah  @relation("MataKuliahKelas", fields: [mataKuliahId], references: [id], onDelete: Restrict)
+  semester                SemesterAkademik @relation(fields: [semesterId], references: [id], onDelete: Restrict)
+  dosenPengampu           User?       @relation("KelasDosen", fields: [dosenPengampuId], references: [id], onDelete: Restrict)
+  enrollments             Enrollment[]
+  jadwal                  JadwalKelas[]
+  pertemuan               Pertemuan[]
+  ownerships              KelasOwnership[]
+  // Reverse relation to SkemaPenilaianVersi for active version
+  activeSkemaPenilaianVersi SkemaPenilaianVersi? @relation("KelasActiveSkemaVersi", fields: [activeSkemaPenilaianVersiId], references: [id], onDelete: SetNull)
+  // Inverse relations for MigrationAudit (v2.6 fix)
+  migrationAudits       MigrationAudit[]   @relation("MigrationAuditKelas")
+
+  @@index([mataKuliahId])
+  @@index([semesterId])
+  @@index([status])
+  @@index([dosenPengampuId])
+  @@index([activeSkemaPenilaianVersiId])
+  // NOTE: Multiple classes CAN use the same SkemaPenilaianVersi (no unique constraint on activeSkemaPenilaianVersiId)
+  // Application logic validates: activeSkemaPenilaianVersiId must reference a PUBLISHED version
+}
+
+model JadwalKelas {
+  id        String   @id @default(cuid())
+  kelasId   String
+  day       Hari
+  startTime String   // HH:mm
+  endTime   String   // HH:mm
+  room      String?
+  createdAt DateTime @default(now())
+
+  kelas     Kelas    @relation(fields: [kelasId], references: [id], onDelete: Cascade)
+
+  @@index([kelasId])
+  // @@check([startTime, endTime], "startTime < endTime") -- CHECK constraint requires preview feature
+}
+
+model Pertemuan {
+  id            String          @id @default(cuid())
+  kelasId       String
+  number        Int
+  date          DateTime?
+  topic         String?
+  status        PertemuanStatus @default(TERJADWAL)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  kelas         Kelas           @relation(fields: [kelasId], references: [id], onDelete: Cascade)
+  nilai         Nilai[]
+
+  @@unique([kelasId, number])
+  @@index([kelasId, date])
+  @@index([status])
+}
+
+model Mahasiswa {
+  id            String           @id @default(cuid())
+  nim           String           @unique
+  name          String
+  email         String?          @unique
+  programStudi  String           @default("")
+  angkatan      Int              @default(0)
+  status        MahasiswaStatus  @default(AKTIF)
+  avatar        String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  enrollments   Enrollment[] @relation("MahasiswaEnrollments")
+
+  @@index([programStudi])
+  @@index([angkatan])
+  @@index([status])
+}
+
+model Enrollment {
+  id                      String              @id @default(cuid())
+  kelasId                 String
+  mahasiswaId             String
+  skemaPenilaianVersiId   String              // References SkemaPenilaianVersi for versioned grading context — NOT nullable, locks enrollment to schema version at enrollment time
+  enrolledAt              DateTime            @default(now())
+  status                  EnrollmentStatus    @default(TERDAFTAR)
+  finalGrade              String?
+  finalScore              Float?
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+
+  kelas                   Kelas                 @relation(fields: [kelasId], references: [id], onDelete: Restrict)
+  mahasiswa               Mahasiswa             @relation("MahasiswaEnrollments", fields: [mahasiswaId], references: [id], onDelete: Restrict)
+  skemaPenilaianVersi     SkemaPenilaianVersi   @relation("EnrollmentSkemaVersi", fields: [skemaPenilaianVersiId], references: [id], onDelete: Restrict)
+  nilai                   Nilai[]               @relation("EnrollmentNilai")
+  migrationHistory        MigrationHistory[]    @relation("EnrollmentMigrationHistory")
+
+  @@unique([kelasId, mahasiswaId])
+  @@unique([id, skemaPenilaianVersiId])         // Composite unique for historical grade integrity (composite FK target)
+  @@index([kelasId])
+  @@index([mahasiswaId])
+  @@index([skemaPenilaianVersiId])
+  @@index([status])
+}
+
+model KomponenNilai {
+  id                    String              @id @default(cuid())
+  skemaPenilaianVersiId String
+  nama                  String
+  kategori              NilaiKategori
+  bobot                 Int                 // Weight percentage (1-100)
+  maxScore              Int                 @default(100)
+  urutan                Int                 @default(0)
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  skemaPenilaianVersi   SkemaPenilaianVersi @relation("SkemaPenilaianVersiKomponen", fields: [skemaPenilaianVersiId], references: [id], onDelete: Cascade)
+  nilai                 Nilai[]             @relation("KomponenNilaiNilai")
+
+  @@index([skemaPenilaianVersiId])
+  @@index([kategori])
+  @@unique([skemaPenilaianVersiId, nama])
+}
+
+model Nilai {
+  id                    String   @id @default(cuid())
+  enrollmentId          String
+  skemaPenilaianVersiId String   // P0 FIX: Historical grade integrity — FK to (Enrollment.id, Enrollment.skemaPenilaianVersiId)
+  komponenNilaiId       String
+  pertemuanId           String?
+  nilai                 Float?   // Score 0-maxScore, null = not graded
+  feedback              String?
+  gradedAt              DateTime?
+  gradedBy              String   // FK to User — REQUIRED (NOT nullable)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  enrollment            Enrollment       @relation("EnrollmentNilai", fields: [enrollmentId, skemaPenilaianVersiId], references: [id, skemaPenilaianVersiId], onDelete: Restrict)
+  komponenNilai         KomponenNilai    @relation("KomponenNilaiNilai", fields: [komponenNilaiId], references: [id], onDelete: Restrict)
+  pertemuan             Pertemuan?       @relation(fields: [pertemuanId], references: [id], onDelete: Restrict)
+  gradedByUser          User             @relation("GradedBy", fields: [gradedBy], references: [id], onDelete: Restrict)
+  auditLogs             GradeAuditLog[]
+
+  @@unique([enrollmentId, pertemuanId, komponenNilaiId])
+  @@index([enrollmentId])
+  @@index([skemaPenilaianVersiId])
+  @@index([komponenNilaiId])
+  @@index([gradedBy])
+  @@index([pertemuanId])
+  // Composite FK to Enrollment(enrollmentId, skemaPenilaianVersiId) enforced via custom SQL migration
+  // Cross-schema check: application must verify komponenNilai.skemaPenilaianVersiId = enrollment.skemaPenilaianVersiId
+}
+
+model GradeAuditLog {
+  id          String   @id @default(cuid())
+  nilaiId     String
+  oldScore    Float?
+  newScore    Float?
+  oldFeedback String?
+  newFeedback String?
+  changedBy   String
+  reason      String?
+  changedAt   DateTime @default(now())
+
+  nilai       Nilai    @relation(fields: [nilaiId], references: [id], onDelete: Restrict)
+  user        User     @relation("GradeAuditUser", fields: [changedBy], references: [id], onDelete: Restrict)
+
+  @@index([nilaiId, changedAt])
+  @@index([changedBy])
+}
+
+model User {
+  id            String      @id // NO @default(cuid()) — Supabase Auth UUID
+  name          String
+  email         String      @unique
+  role          UserRole    @default(ASISTEN_DOSEN)
+  avatar        String?
+  initials      String
+  preferences   Json        @default("{\"theme\": \"system\", \"notifications\": {\"email\": true, \"inApp\": true, \"gradeUpdates\": true, \"enrollmentChanges\": false}, \"language\": \"id\"}")
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  kelasDosen              Kelas[]              @relation("KelasDosen")
+  ownerships              KelasOwnership[]     @relation("UserOwnerships")
+  gradedNilai             Nilai[]              @relation("GradedBy")
+  gradeAuditLogs          GradeAuditLog[]      @relation("GradeAuditUser")
+  assignedOwnerships      KelasOwnership[]     @relation("AssignedBy")
+  createdSkemaPenilaian   SkemaPenilaian[]     @relation("SkemaPenilaianCreatedBy")
+  publishedSkemaVersi     SkemaPenilaianVersi[] @relation("SkemaPenilaianVersiPublishedBy")
+  archivedSkemaVersi      SkemaPenilaianVersi[] @relation("SkemaPenilaianVersiArchivedBy")
+  createdSkemaVersi       SkemaPenilaianVersi[] @relation("SkemaPenilaianVersiCreatedBy")
+  migratedRecords         MigrationHistory[]   @relation("MigrationBy")
+  // Inverse relation for MigrationAudit (v2.6 fix)
+  migrationAudits         MigrationAudit[]     @relation("MigrationAuditBy")
+
+  @@index([email])
+  @@index([role])
+}
+
+model KelasOwnership {
+  id          String         @id @default(cuid())
+  kelasId     String
+  userId      String
+  role        OwnershipRole
+  assignedAt  DateTime       @default(now())
+  assignedBy  String         // FK to User — REQUIRED for audit
+
+  kelas       Kelas          @relation(fields: [kelasId], references: [id], onDelete: Restrict)
+  user        User           @relation("UserOwnerships", fields: [userId], references: [id], onDelete: Restrict)
+  assignedByUser User        @relation("AssignedBy", fields: [assignedBy], references: [id], onDelete: Restrict)
+
+  @@unique([kelasId, userId])
+  @@index([userId])
+  // Partial unique index: Only one PEMILIK per Kelas
+  // SQL migration: CREATE UNIQUE INDEX "KelasOwnership_pemilik_unique" ON "KelasOwnership" ("kelasId") WHERE "role" = 'PEMILIK';
+}
+
+model GradePolicy {
+  id            String            @id @default(cuid())
+  name          String
+  isDefault     Boolean           @default(false)
+  institutionId String?
+  semesterId    String?
+  mataKuliahId  String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  scales        GradeScale[]
+  semester      SemesterAkademik? @relation("GradePolicySemester", fields: [semesterId], references: [id], onDelete: Restrict)
+  mataKuliah    MataKuliah?       @relation("GradePolicyMataKuliah", fields: [mataKuliahId], references: [id], onDelete: Restrict)
+
+  @@index([isDefault])
+  @@index([institutionId])
+  @@index([semesterId])
+  @@index([mataKuliahId])
+  @@unique([semesterId, mataKuliahId]) // Prevent duplicate policy for same semester+course
+}
+
+model GradeScale {
+  id            String      @id @default(cuid())
+  gradePolicyId String
+  letter        String
+  minScore      Int
+  maxScore      Int
+  pass          Boolean
+
+  gradePolicy   GradePolicy @relation(fields: [gradePolicyId], references: [id], onDelete: Cascade)
+
+  @@unique([gradePolicyId, letter])
+}
+
+model MigrationHistory {
+  id                      String   @id @default(cuid())
+  enrollmentId            String
+  fromSkemaPenilaianVersiId String
+  toSkemaPenilaianVersiId   String
+  migratedAt              DateTime @default(now())
+  migratedBy              String   // FK to User — REQUIRED for audit
+  reason                  String?  // e.g., "Schema version upgrade", "Correction"
+  status                  String   @default("COMPLETED") // COMPLETED only — failed migrations logged in MigrationAudit
+
+  enrollment              Enrollment             @relation("EnrollmentMigrationHistory", fields: [enrollmentId], references: [id], onDelete: Restrict)
+  fromSkemaVersi          SkemaPenilaianVersi    @relation("MigrationFrom", fields: [fromSkemaPenilaianVersiId], references: [id], onDelete: Restrict)
+  toSkemaVersi            SkemaPenilaianVersi    @relation("MigrationTo", fields: [toSkemaPenilaianVersiId], references: [id], onDelete: Restrict)
+  migratedByUser          User                   @relation("MigrationBy", fields: [migratedBy], references: [id], onDelete: Restrict)
+
+  @@index([enrollmentId])
+  @@index([fromSkemaPenilaianVersiId])
+  @@index([toSkemaPenilaianVersiId])
+  @@index([migratedAt])
+  @@index([status])
+}
+
+model MigrationAudit {
+  id            String   @id @default(cuid())
+  kelasId       String
+  fromSkemaVersiId String
+  toSkemaVersiId   String
+  migratedBy    String
+  reason        String?
+  attemptedAt   DateTime @default(now())
+  error         String?  // Error message if failed
+  enrollmentIds String[] // IDs of enrollments that were attempted
+  status        MigrationAuditStatus @default(FAILED) // FAILED | RETRIED | SUCCEEDED
+
+  // Relations (v2.6 Fix — added for referential integrity)
+  kelas              Kelas                @relation("MigrationAuditKelas", fields: [kelasId], references: [id], onDelete: Restrict)
+  fromSkemaVersi     SkemaPenilaianVersi  @relation("MigrationAuditFrom", fields: [fromSkemaVersiId], references: [id], onDelete: Restrict)
+  toSkemaVersi       SkemaPenilaianVersi  @relation("MigrationAuditTo", fields: [toSkemaVersiId], references: [id], onDelete: Restrict)
+  migratedByUser     User                 @relation("MigrationAuditBy", fields: [migratedBy], references: [id], onDelete: Restrict)
+
+  @@index([kelasId])
+  @@index([fromSkemaVersiId])
+  @@index([toSkemaVersiId])
+  @@index([migratedBy])
+}
