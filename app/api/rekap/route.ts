@@ -47,6 +47,7 @@ export async function GET(request: NextRequest) {
       meeting: row.pertemuan?.number ?? null,
       component: row.komponenNilai.nama,
       componentType: row.komponenNilai.kategori,
+      componentWeight: row.komponenNilai.bobot,
       nim: row.enrollment.mahasiswa.nim,
       name: row.enrollment.mahasiswa.name,
       score: row.nilai,
